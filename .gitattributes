@@ -1,0 +1,2 @@
+# Bash refuses a script with the line ends of Windows.
+* text=auto eol=lf
