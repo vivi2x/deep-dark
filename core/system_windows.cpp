@@ -18,7 +18,13 @@ double free_memory() {
     return GlobalMemoryStatusEx(&memory) ? double(memory.ullAvailPhys) : 0;
 }
 
-void on_stop(void (*stop)(int)) {
+static std::atomic<bool> *stop_flag;
+static void stop(int number) {
+    if (stop_flag->exchange(true)) ExitProcess(STATUS_CONTROL_C_EXIT);    // as Windows does it; raise() would exit with 3
+    signal(number, stop);                                 // Windows forgets the handler at every call
+}
+void on_stop(std::atomic<bool> &stopped) {
+    stop_flag = &stopped;
     SetConsoleCtrlHandler(nullptr, FALSE);                // some terminals start their programs deaf to Ctrl+C
     for (const int number : {SIGINT, SIGBREAK, SIGTERM}) signal(number, stop);    // and some send Ctrl+Break in its place
 }

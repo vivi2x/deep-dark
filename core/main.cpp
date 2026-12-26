@@ -10,10 +10,10 @@
 #include "searcher.hpp"
 #include "system.hpp"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cinttypes>
 #include <cmath>
-#include <csignal>
 #include <cstring>
 #include <fstream>
 #include <thread>
@@ -24,7 +24,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double seconds_since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
-volatile sig_atomic_t interrupted = 0;
+std::atomic<bool> interrupted{false};
 
 // 1234567 -> "1.23M"
 std::string brief(double value) {
@@ -114,8 +114,7 @@ public:
         for (auto &t : feeders) t.join();
         for (auto &t : searchers) t.join();
         report();
-        signal(SIGINT, SIG_DFL);                          // from here on one Ctrl+C is enough
-        signal(SIGTERM, SIG_DFL);
+        interrupted = true;                               // from here on one Ctrl+C is enough
     }
     bool failed() const { return broken_ || Table::failed(); }
 
@@ -302,10 +301,7 @@ private:
 
 int main(int argc, char **argv) {
     const Options options = read_options(argc, argv);
-    on_stop([](int number) {
-        interrupted = 1;
-        signal(number, SIG_DFL);                          // a second Ctrl+C ends the program at once
-    });
+    on_stop(interrupted);
     bool failed;
     {
         Search search(options);

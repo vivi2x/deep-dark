@@ -56,9 +56,21 @@ double free_memory() {
     }
 }
 
-void on_stop(void (*stop)(int)) {
-    signal(SIGINT, stop);
-    signal(SIGTERM, stop);
+// All threads block the signals and one waits for them, so that none interrupts a graphics driver: AMD's can hang if a Ctrl+C
+// comes while it opens the card.
+void on_stop(std::atomic<bool> &stopped) {
+    sigset_t stops;
+    sigemptyset(&stops);
+    sigaddset(&stops, SIGINT);
+    sigaddset(&stops, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &stops, nullptr);
+    std::thread([&stopped, stops] {
+        int number;
+        do sigwait(&stops, &number); while (!stopped.exchange(true));
+        signal(number, SIG_DFL);
+        pthread_sigmask(SIG_UNBLOCK, &stops, nullptr);
+        raise(number);
+    }).detach();
 }
 
 void prefer_large_pages(void *memory, size_t bytes) { madvise(memory, bytes, MADV_HUGEPAGE); }
@@ -79,6 +91,9 @@ std::string output_of(const std::filesystem::path &program, const std::vector<st
         setpgid(0, 0);
         prctl(PR_SET_PDEATHSIG, SIGKILL);                 // when the thread that started it ends
         dup2(ends[1], STDOUT_FILENO);
+        sigset_t none;                                    // it would inherit what on_stop() blocks
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, nullptr);
         execv(argv[0], argv.data());
         _exit(127);
     }

@@ -8,7 +8,7 @@
 #include "searcher.hpp"
 #include "system.hpp"
 #include <array>
-#include <csignal>
+#include <atomic>
 #include <cstdlib>
 #include <ctime>
 #include <limits>
@@ -41,9 +41,9 @@ template <class F> double time_of(F &&f, clockid_t clock = CLOCK_THREAD_CPUTIME_
     return clock_seconds(clock) - began;
 }
 
-volatile std::sig_atomic_t stop_signal = 0;
+std::atomic<bool> stopped{false};
 double end_time;                                          // on the monotonic clock
-double time_left() { return stop_signal ? 0 : end_time - clock_seconds(CLOCK_MONOTONIC); }
+double time_left() { return stopped ? 0 : end_time - clock_seconds(CLOCK_MONOTONIC); }
 bool over() { return time_left() <= 0; }
 
 template <class F> void on_threads(int threads, F &&f) {
@@ -180,11 +180,7 @@ int main(int argc, char **argv) {
     }
     const double start = clock_seconds(CLOCK_MONOTONIC);
     end_time = start + seconds;
-    const auto on_signal = [](int) {
-        stop_signal = 1;
-        signal(SIGINT, SIG_DFL), signal(SIGTERM, SIG_DFL);    // the second one ends the program at once
-    };
-    signal(SIGINT, on_signal), signal(SIGTERM, on_signal);
+    on_stop(stopped);
 
     const auto no_world = [&] {
         fprintf(stderr, "No world was finished in %.0f s: give more SECONDS.\n", clock_seconds(CLOCK_MONOTONIC) - start);
